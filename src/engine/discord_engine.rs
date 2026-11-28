@@ -314,10 +314,17 @@ pub fn update_response(text: String, buttons: Vec<DiscordButton>) -> Interaction
     }
 }
 
+// EX0042: the color bar of picture embeds (Discord's blurple). An embed holding only a
+// picture, with no color, title or text, has no width of its own: Discord's apps (desktop,
+// web) then often draw it as an empty box after a reload, even though the picture is saved
+// and loads fine. The color bar gives the embed its layout, and the picture always shows.
+pub const IMAGE_EMBED_COLOR: u32 = 0x5865F2;
+
 // EX0041: an embed that only shows a picture (the text stays in the message content).
 pub fn image_embed(image_url: &str) -> Result<twilight_model::channel::message::Embed> {
     use twilight_util::builder::embed::{EmbedBuilder, ImageSource};
     Ok(EmbedBuilder::new()
+        .color(IMAGE_EMBED_COLOR)
         .image(ImageSource::url(image_url)?)
         .validate()?
         .build())

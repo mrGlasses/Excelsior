@@ -392,7 +392,7 @@ async fn test_send_dm_with_image_posts_an_image_embed() {
                 .path("/api/v10/channels/555/messages")
                 .json_body_includes(r#"{"content": "Opala"}"#)
                 .json_body_includes(
-                    r#"{"embeds": [{"image": {"url": "https://art.example/opala.png"}}]}"#,
+                    r#"{"embeds": [{"color": 5793266, "image": {"url": "https://art.example/opala.png"}}]}"#,
                 );
             then.status(200).json_body(json!({}));
         })
@@ -417,5 +417,7 @@ fn test_image_embed_needs_a_web_url() {
     use crate::engine::discord_engine::image_embed;
     let embed = image_embed("https://art.example/a.png").unwrap();
     assert_eq!(embed.image.unwrap().url, "https://art.example/a.png");
+    // EX0042: never a picture-only embed (Discord's apps may draw it as an empty box).
+    assert_eq!(embed.color, Some(0x5865F2));
     assert!(image_embed("not a url").is_err());
 }
