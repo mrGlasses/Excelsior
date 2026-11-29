@@ -576,15 +576,23 @@ jobs:
       # HFEX0003: Grafana's and Mongo's admin logins. Grafana and Mongo only read them when
       # their data is created, so a blank one would stick: fail here instead, before
       # anything on the VPS changes.
+      # EX0043: the Mongo ones only when the mongodb profile is on (an app without Mongo
+      # doesn't need placeholder secrets).
       - name: Check admin login secrets
         env:
+          COMPOSE_PROFILES: ${{ vars.COMPOSE_PROFILES || 'mariadb,redis,mongodb' }}
           GRAFANA_ADMIN_USER: ${{ secrets.GRAFANA_ADMIN_USER }}
           GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
           MONGO_INITDB_ROOT_USERNAME: ${{ secrets.MONGO_INITDB_ROOT_USERNAME }}
           MONGO_INITDB_ROOT_PASSWORD: ${{ secrets.MONGO_INITDB_ROOT_PASSWORD }}
         run: |
+          names="GRAFANA_ADMIN_USER GRAFANA_ADMIN_PASSWORD"
+          case ",$COMPOSE_PROFILES," in
+            *,mongodb,*) names="$names MONGO_INITDB_ROOT_USERNAME MONGO_INITDB_ROOT_PASSWORD" ;;
+            *) echo "mongodb profile off: MONGO_INITDB_ROOT_* not required." ;;
+          esac
           missing=0
-          for name in GRAFANA_ADMIN_USER GRAFANA_ADMIN_PASSWORD MONGO_INITDB_ROOT_USERNAME MONGO_INITDB_ROOT_PASSWORD; do
+          for name in $names; do
             if [ -z "${!name}" ]; then
               echo "Error: $name secret is not set (Settings > Environments > Deploy)."
               missing=1
