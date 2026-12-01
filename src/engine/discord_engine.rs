@@ -320,6 +320,59 @@ pub fn update_response(text: String, buttons: Vec<DiscordButton>) -> Interaction
 // and loads fine. The color bar gives the embed its layout, and the picture always shows.
 pub const IMAGE_EMBED_COLOR: u32 = 0x5865F2;
 
+// EX0045: Discord fetches an embed's picture once, when the message is created, to learn
+// its size. If that fetch times out (slow image host, Discord's own hiccups), the message is
+// saved with a 0 x 0 picture and every app draws an empty box forever, although the link
+// works (discord-api-docs#6694). Editing the message with the same embed makes Discord
+// fetch it again. Checked after each delay; at most one edit per delay.
+pub const IMAGE_CHECK_DELAYS: [std::time::Duration; 2] = [
+    std::time::Duration::from_secs(5),
+    std::time::Duration::from_secs(15),
+];
+
+pub async fn remeasure(
+    http: Arc<Client>,
+    channel: Id<twilight_model::id::marker::ChannelMarker>,
+    message: Id<twilight_model::id::marker::MessageMarker>,
+    embeds: Vec<twilight_model::channel::message::Embed>,
+    delays: [std::time::Duration; 2],
+) {
+    for (n, delay) in delays.iter().enumerate() {
+        tokio::time::sleep(*delay).await;
+        let measured = match http.message(channel, message).await {
+            Ok(response) => match response.model().await {
+                Ok(saved) => saved
+                    .embeds
+                    .first()
+                    .and_then(|embed| embed.image.as_ref())
+                    .is_some_and(|image| image.width.unwrap_or(0) > 0),
+                Err(_) => return,
+            },
+            Err(_) => return,
+        };
+        if measured {
+            return;
+        }
+        if n + 1 == delays.len() {
+            tracing::warn!(
+                "discord: message {message}: the picture still has no size after an edit"
+            );
+            return;
+        }
+        tracing::info!(
+            "discord: message {message}: Discord didn't measure the picture, sending it again"
+        );
+        if let Err(err) = http
+            .update_message(channel, message)
+            .embeds(Some(&embeds))
+            .await
+        {
+            tracing::warn!("discord: message {message}: couldn't send the picture again: {err}");
+            return;
+        }
+    }
+}
+
 // EX0041: an embed that only shows a picture (the text stays in the message content).
 pub fn image_embed(image_url: &str) -> Result<twilight_model::channel::message::Embed> {
     use twilight_util::builder::embed::{EmbedBuilder, ImageSource};
@@ -429,13 +482,28 @@ impl DiscordMessenger for DiscordSender {
             .model()
             .await?;
         let components = button_rows(buttons);
-        let embeds = [image_embed(&image_url)?];
-        self.http
+        let embeds = vec![image_embed(&image_url)?];
+        let sent = self
+            .http
             .create_message(channel.id)
             .content(&text)
             .embeds(&embeds)
             .components(&components)
             .await?;
+        // EX0045: check, a few seconds later, that Discord could measure the picture.
+        let http = self.http.clone();
+        tokio::spawn(async move {
+            if let Ok(message) = sent.model().await {
+                remeasure(
+                    http,
+                    message.channel_id,
+                    message.id,
+                    embeds,
+                    IMAGE_CHECK_DELAYS,
+                )
+                .await;
+            }
+        });
         Ok(())
     }
 

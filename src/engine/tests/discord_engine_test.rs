@@ -421,3 +421,67 @@ fn test_image_embed_needs_a_web_url() {
     assert_eq!(embed.color, Some(0x5865F2));
     assert!(image_embed("not a url").is_err());
 }
+
+// EX0045: a picture Discord saved as 0 x 0 is sent again (the message is edited with the
+// same embed); a measured one is left alone.
+fn saved_message(width: u64) -> serde_json::Value {
+    json!({
+        "id": "777",
+        "channel_id": "555",
+        "author": {"id": "1", "username": "bot", "discriminator": "0", "avatar": null},
+        "content": "Fase 5",
+        "timestamp": "2026-12-01T10:00:00.000000+00:00",
+        "edited_timestamp": null,
+        "tts": false,
+        "mention_everyone": false,
+        "mentions": [],
+        "mention_roles": [],
+        "attachments": [],
+        "embeds": [{"type": "rich", "color": 5793266,
+                    "image": {"url": "https://art.example/a.png", "width": width, "height": width}}],
+        "pinned": false,
+        "type": 0
+    })
+}
+
+async fn run_remeasure(width: u64) -> usize {
+    use crate::engine::discord_engine::{image_embed, remeasure};
+    let server = MockServer::start_async().await;
+    server
+        .mock_async(|when, then| {
+            when.method("GET")
+                .path("/api/v10/channels/555/messages/777");
+            then.status(200).json_body(saved_message(width));
+        })
+        .await;
+    let edit = server
+        .mock_async(|when, then| {
+            when.method("PATCH")
+                .path("/api/v10/channels/555/messages/777")
+                .json_body_includes(
+                    r#"{"embeds": [{"image": {"url": "https://art.example/a.png"}}]}"#,
+                );
+            then.status(200).json_body(saved_message(width));
+        })
+        .await;
+    let short = std::time::Duration::from_millis(10);
+    remeasure(
+        fake_discord_client(&server),
+        Id::new(555),
+        Id::new(777),
+        vec![image_embed("https://art.example/a.png").unwrap()],
+        [short, short],
+    )
+    .await;
+    edit.calls_async().await
+}
+
+#[tokio::test]
+async fn test_an_unmeasured_picture_is_sent_again_once() {
+    assert_eq!(run_remeasure(0).await, 1);
+}
+
+#[tokio::test]
+async fn test_a_measured_picture_is_left_alone() {
+    assert_eq!(run_remeasure(400).await, 0);
+}
