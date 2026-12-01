@@ -139,6 +139,22 @@ pub struct CallbackQuery {
     pub message: Option<IncomingMessage>,
 }
 
+// EX0044: one entry of the bot's command menu (the list shown when typing "/").
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct BotCommand {
+    // Without the slash, lowercase: "wallet".
+    pub command: String,
+    pub description: String,
+}
+
+// EX0044: a command menu for the users whose Telegram is in `language_code` ("pt", "en"),
+// or the default menu (None) for everyone else.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CommandMenu {
+    pub language_code: Option<String>,
+    pub commands: Vec<BotCommand>,
+}
+
 // Buttons shown under a message: a list of rows, each row a list of buttons.
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct InlineKeyboardMarkup {

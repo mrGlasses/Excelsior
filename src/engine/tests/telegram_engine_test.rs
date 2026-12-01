@@ -1,3 +1,4 @@
+use crate::domain::telegram::BotCommand;
 use crate::domain::telegram::{InlineKeyboardButton, InlineKeyboardMarkup};
 use crate::engine::telegram_engine::{TelegramApi, TelegramExecutor};
 use httpmock::prelude::*;
@@ -332,4 +333,35 @@ async fn test_edit_message_text_with_and_without_keyboard() {
 
     with_keyboard.assert_async().await;
     without.assert_async().await;
+}
+
+// EX0044
+#[tokio::test]
+async fn test_set_my_commands_sends_the_menu_and_its_language() {
+    let server = MockServer::start_async().await;
+    let set = server
+        .mock_async(|when, then| {
+            when.method("POST")
+                .path("/bot123:TEST-TOKEN/setMyCommands")
+                .json_body(json!({
+                    "commands": [{"command": "wallet", "description": "Suas moedas"}],
+                    "language_code": "pt"
+                }));
+            then.status(200)
+                .json_body(json!({"ok": true, "result": true}));
+        })
+        .await;
+
+    api_for(&server)
+        .set_my_commands(
+            vec![BotCommand {
+                command: "wallet".into(),
+                description: "Suas moedas".into(),
+            }],
+            Some("pt".into()),
+        )
+        .await
+        .unwrap();
+
+    set.assert_async().await;
 }

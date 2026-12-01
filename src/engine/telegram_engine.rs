@@ -1,8 +1,8 @@
 // Talks to Telegram's Bot API: plain HTTPS + JSON, one POST per method
 // (https://core.telegram.org/bots/api#making-requests).
 use crate::domain::telegram::{
-    BotUser, InlineKeyboardMarkup, PhotoSource, SentMessage, TelegramError, TelegramResponse,
-    Update,
+    BotCommand, BotUser, CommandMenu, InlineKeyboardMarkup, PhotoSource, SentMessage,
+    TelegramError, TelegramResponse, Update,
 };
 use anyhow::{Result, anyhow};
 #[cfg(test)]
@@ -51,6 +51,12 @@ pub trait TelegramExecutor: Send + Sync {
         caption: Option<String>,
         keyboard: Option<InlineKeyboardMarkup>,
     ) -> Result<String>;
+    // EX0044: replaces the bot's command menu for one language (None = the default).
+    async fn set_my_commands(
+        &self,
+        commands: Vec<BotCommand>,
+        language_code: Option<String>,
+    ) -> Result<()>;
 }
 
 // EX0037: what an app plugs into the Telegram bot (utils/pack_telegram_app.rs picks one).
@@ -58,6 +64,13 @@ pub trait TelegramExecutor: Send + Sync {
 #[async_trait::async_trait]
 pub trait TelegramApp: Send + Sync {
     async fn handle(&self, api: Arc<dyn TelegramExecutor>, update: Update) -> Result<()>;
+
+    // EX0044: the command menus the bot sets when it starts (setMyCommands), so the "/"
+    // list always matches the app, in each language. Default: none (the menu is left as
+    // it is, e.g. set by hand in @BotFather).
+    fn command_menus(&self) -> Vec<CommandMenu> {
+        Vec::new()
+    }
 }
 
 pub struct TelegramApi {
@@ -305,6 +318,19 @@ impl TelegramExecutor for TelegramApi {
         }
         // The result is the edited message (or `true`); we don't need it.
         let _: Value = self.call("editMessageText", body).await?;
+        Ok(())
+    }
+
+    async fn set_my_commands(
+        &self,
+        commands: Vec<BotCommand>,
+        language_code: Option<String>,
+    ) -> Result<()> {
+        let mut body = json!({ "commands": commands });
+        if let Some(language_code) = language_code {
+            body["language_code"] = json!(language_code);
+        }
+        let _: Value = self.call("setMyCommands", body).await?;
         Ok(())
     }
 

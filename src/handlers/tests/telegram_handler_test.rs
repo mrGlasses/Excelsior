@@ -434,3 +434,57 @@ fn test_max_concurrent_from_env() {
 fn test_max_concurrent_zero_panics() {
     max_concurrent_from(Some("0".to_string()));
 }
+
+// EX0044: an app with command menus gets them set when the bot starts, one call per
+// language; a failure doesn't stop the bot.
+struct MenuApp;
+
+#[async_trait::async_trait]
+impl TelegramApp for MenuApp {
+    async fn handle(&self, _api: Arc<dyn TelegramExecutor>, _update: Update) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn command_menus(&self) -> Vec<CommandMenu> {
+        let menu = |language: Option<&str>, description: &str| CommandMenu {
+            language_code: language.map(String::from),
+            commands: vec![BotCommand {
+                command: "wallet".into(),
+                description: description.into(),
+            }],
+        };
+        vec![menu(None, "Your coins"), menu(Some("pt"), "Suas moedas")]
+    }
+}
+
+#[tokio::test]
+async fn test_the_apps_command_menus_are_set_at_start() {
+    let mut api = MockTelegramExecutor::new();
+    api.expect_get_me().returning(|| {
+        Ok(BotUser {
+            id: 1,
+            username: Some("CardBot".into()),
+        })
+    });
+    api.expect_set_my_commands()
+        .withf(|commands, language| language.is_none() && commands[0].description == "Your coins")
+        .times(1)
+        .returning(|_, _| Ok(()));
+    api.expect_set_my_commands()
+        .withf(|commands, language| {
+            language.as_deref() == Some("pt") && commands[0].description == "Suas moedas"
+        })
+        .times(1)
+        .returning(|_, _| Err(anyhow!("network down")));
+    let shutdown = CancellationToken::new();
+    shutdown.cancel();
+
+    let result = run_telegram_bot(
+        Arc::new(api),
+        Arc::new(MenuApp),
+        DEFAULT_MAX_CONCURRENT,
+        shutdown,
+    )
+    .await;
+
+    assert!(result.is_ok());
+}

@@ -71,6 +71,16 @@ pub async fn run_telegram_bot(
         "telegram polling as @{}",
         me.username.unwrap_or_else(|| me.id.to_string())
     );
+    // EX0044: the app's command menus. A failure is only logged: the bot works without.
+    for menu in app.command_menus() {
+        let language = menu.language_code.clone();
+        if let Err(err) = api.set_my_commands(menu.commands, menu.language_code).await {
+            warn!(
+                "telegram: couldn't set the command menu ({}): {err}",
+                language.as_deref().unwrap_or("default")
+            );
+        }
+    }
 
     // The id of the next update we want: everything below it is handled.
     let mut offset: Option<i64> = None;
